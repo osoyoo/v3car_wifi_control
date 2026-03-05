@@ -6,10 +6,7 @@
  * Arduino Smart Car Tutorial Lesson 5
  * Tutorial URL https://osoyoo.com/?p=61243
  * CopyRight www.osoyoo.com
-
  * This project will show you how to make Osoyoo robot car in auto drive mode and avoid obstacles
- *   
- * 
  */
 #include <ServoTimer2.h>
 const char* WIFI_SSID = "***";     //replace *** with your wifi ssid
@@ -26,19 +23,25 @@ SoftwareSerial Serial1(SOFT_RX, SOFT_TX); // RX, TX (D4, D5)
 #define LeftDirectPin2  8   //Left Motor direction pin 1 to MODEL-X IN4 white
 #define speedPinR 9    // RIGHT PWM pin connect MODEL-X ENA blue
 int track_speed = 100 ;    //tracking speed
-#define SPEED   110  //avoidance motor speed
+#define SPEED   150  //avoidance motor speed
 #define BACK_SPEED  120     //back speed
 #define LPT 2 
 /* Define Sensor/Servo Pins */
 #define SERVO_PIN 3  
 #define Echo_PIN  2  
 #define Trig_PIN  10 
-#define BUZZ_PIN  13
+
+/*Tracking Sensor From left to right IR 1,2,3,4,5 connect to A0-A3 ,D13*/
+#define LFSensor_1 13   
+#define LFSensor_2 A3
+#define LFSensor_3 A2
+#define LFSensor_4 A1
+#define LFSensor_5 A0
 /* Speed and Distance Settings */
 #define FAST_SPEED  250
-#define SPEED  120
-#define TURN_SPEED  200
-#define BACK_SPEED1  255
+#define LOW_SPEED  90
+#define TURN_SPEED  180
+
 const int distancelimit = 30;           
 const int sidedistancelimit = 30;
 const int turntime = 250;
@@ -113,17 +116,6 @@ void set_Motorspeed(int SPEED_L,int SPEED_R)
   analogWrite(speedPinL,SPEED_L); 
   analogWrite(speedPinR,SPEED_R);   
 }
-/* --- Buzzer Functions --- */
-void buzz_ON() {
-  for(int i=0; i<100; i++) {
-    digitalWrite(BUZZ_PIN, LOW); delay(2);
-    digitalWrite(BUZZ_PIN, HIGH); delay(2);
-  }
-}
-
-void buzz_OFF() { digitalWrite(BUZZ_PIN, HIGH); }
-
-void alarm() { buzz_ON(); buzz_OFF(); }
 
 /* --- Sensor Function --- */
 int watch() {
@@ -144,25 +136,25 @@ String watchsurrounding() {
   head.write(1500); 
   delay(150);
   centerscanval = watch();
-  if(centerscanval < distancelimit) { stop_Stop(); alarm(); obstacle_status |= B100; }
+  if(centerscanval < distancelimit) { stop_Stop(); obstacle_status |= B100; }
 
   // Left Diagonal
   head.write(1750); 
   delay(150);
   ldiagonalscanval = watch();
-  if(ldiagonalscanval < distancelimit) { stop_Stop(); alarm(); obstacle_status |= B1000; }
+  if(ldiagonalscanval < distancelimit) { stop_Stop();   obstacle_status |= B1000; }
 
   // Full Left
   head.write(2200); 
   delay(300);
   leftscanval = watch();
-  if(leftscanval < sidedistancelimit) { stop_Stop(); alarm(); obstacle_status |= B10000; }
+  if(leftscanval < sidedistancelimit) { stop_Stop();  obstacle_status |= B10000; }
 
   // Right Diagonal
   head.write(1100); 
   delay(150);
   rdiagonalscanval = watch();
-  if(rdiagonalscanval < distancelimit) { stop_Stop(); alarm(); obstacle_status |= B10; }
+  if(rdiagonalscanval < distancelimit) { stop_Stop();  obstacle_status |= B10; }
 
   // Full Right
   head.write(750); 
@@ -243,13 +235,107 @@ void do_Drive_Tick()
   }
   else if(Drive_Status==AUTO_DRIVE_LF)
   {
-      //Serial.println("auto track");
+     // Serial.println("lineTracking");
+      lineTracking();
       //auto_tracking();
   }
   else if(Drive_Status==AUTO_DRIVE_UO)
   {                  
-    Serial.println("go OBSTACLE");
+   // Serial.println("go OBSTACLE");
     auto_avoidance();
+  }
+}
+//Reading Tracking Sensor
+String readSensors()
+{
+  int s1 = digitalRead(LFSensor_1);   // Far Left
+  int s2 = digitalRead(LFSensor_2);   // Left
+  int s3 = digitalRead(LFSensor_3);   // Center
+  int s4 = digitalRead(LFSensor_4);  // Right
+  int s5 = digitalRead(LFSensor_5);  // Far Right
+
+  // Create 5-digit string
+  String sensorString = String(s1) + String(s2) + String(s3) + String(s4) + String(s5);
+
+  // Print sensor values for debugging
+ // Serial.print("Sensors: ");
+  //Serial.println(sensorString);
+
+  return sensorString;
+}
+
+// Line tracking function
+void lineTracking()
+{
+  String sensors = readSensors();
+  
+
+  // Track based on sensor pattern string
+  // 0 = Black line detected, 1 = White ground detected
+
+  if (sensors == "11011") {
+    // Center sensor on black line: Go straight
+      Serial.print (sensors);
+    Serial.println(" Go Straight");
+    go_Advance();
+    set_Motorspeed(SPEED,SPEED);
+  }
+  else if (sensors == "10011") {
+    // Left and center on black: Line is on left, turn LEFT
+      Serial.print (sensors);
+    Serial.println(" Slit left");
+    go_Advance();
+    set_Motorspeed(LOW_SPEED,SPEED);
+  }
+  else if (sensors == "10111") {
+    // Left sensor on black: Line is more to left, turn LEFT stronger
+      Serial.print (sensors);
+    Serial.println(" Left turn");
+    go_Advance();
+    set_Motorspeed(LOW_SPEED,FAST_SPEED);
+  }
+  else if (sensors == "00111" || sensors == "01111") {
+    // Far left sensors on black: Line is far left, sharp LEFT turn
+      Serial.print (sensors);
+    Serial.println(" Sharp Left turn");
+    go_Left();
+    set_Motorspeed(LOW_SPEED, TURN_SPEED);
+  }
+  else if (sensors == "11001") {
+    // Center and right on black: Line is on right, turn RIGHT
+    Serial.println("Slight Right turn");
+    go_Advance();
+    set_Motorspeed(TURN_SPEED,LOW_SPEED);
+  }
+  else if (sensors == "11101") {
+    // Right sensor on black: Line is more to right, turn RIGHT stronger
+        Serial.println("Right turn");
+    go_Advance();
+    set_Motorspeed(FAST_SPEED,LOW_SPEED); 
+  }
+  else if (sensors == "11100" || sensors == "11110") {
+    // Far right sensors on black: Line is far right, sharp RIGHT turn
+        Serial.println("Sharp Right turn");
+    go_Right();
+    set_Motorspeed(TURN_SPEED,LOW_SPEED); 
+  }
+  else if (sensors == "11111") {
+    // All sensors on white: No line detected, continue forward slowly
+      Serial.print (sensors);
+        Serial.println(" Go Back if out of track ");
+    go_Back();
+    set_Motorspeed(LOW_SPEED,LOW_SPEED); 
+  }
+  else if (sensors == "00000") {
+    // All sensors on black: Might be intersection or end, stop
+      Serial.print (sensors);
+    Serial.println(" Stop in all black area");
+    stop_Stop();
+  }
+  else {
+      Serial.println (sensors);
+    go_Advance();
+    set_Motorspeed(LOW_SPEED,LOW_SPEED); 
   }
 }
 
@@ -264,7 +350,7 @@ void setup() {
   pinMode(speedPinR, OUTPUT); 
   pinMode(Trig_PIN, OUTPUT); 
   pinMode(Echo_PIN, INPUT);
-  pinMode(BUZZ_PIN, OUTPUT);
+ 
   
   stop_Stop();//stop move
   // Initialize Serial Monitor
@@ -400,7 +486,7 @@ void loop() {
                 break;
               case 'T':
                 Drive_Status = AUTO_DRIVE_LF;
-                WorkMode = "line follow";
+                WorkMode = "TRACKING";
                 break;
               case 'G':
                 track_speed = track_speed + 10;
